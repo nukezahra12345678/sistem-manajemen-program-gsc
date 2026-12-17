@@ -1,0 +1,50 @@
+name: Deploy to VPS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure SSH and deploy to VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no -o ConnectTimeout=15 "${VPS_USER}@${VPS_HOST}" 'bash -s' << 'ENDSSH'
+            set -e
+            cd /var/www/program-gsc
+
+            echo "==> Pulling latest changes from main..."
+            git pull origin main
+
+            echo "==> Installing Composer dependencies..."
+            COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --optimize-autoloader --no-interaction
+
+            echo "==> Building frontend assets..."
+            npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+            npm run build
+
+            echo "==> Running migrations and refreshing caches..."
+            php artisan migrate --force
+            php artisan optimize:clear
+            php artisan config:cache
+            php artisan route:cache
+            php artisan view:cache
+
+            echo "==> Fixing permissions..."
+            chown -R nginx:nginx /var/www/program-gsc/storage /var/www/program-gsc/bootstrap/cache /var/www/program-gsc/public/build
+            chmod -R 775 /var/www/program-gsc/storage /var/www/program-gsc/bootstrap/cache
+
+            echo "==> Deploy selesai!"
+          ENDSSH
