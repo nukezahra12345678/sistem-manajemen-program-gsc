@@ -26,6 +26,7 @@ jobs:
             cd /var/www/program-gsc
 
             echo "==> Pulling latest changes from main..."
+            git config --global --get-all safe.directory | grep -qx '/var/www/program-gsc' || git config --global --add safe.directory /var/www/program-gsc
             git pull origin main
 
             echo "==> Installing Composer dependencies..."
@@ -48,3 +49,4 @@ jobs:
 
             echo "==> Deploy selesai!"
           ENDSSH
+
